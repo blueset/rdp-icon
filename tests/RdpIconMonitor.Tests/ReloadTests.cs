@@ -119,7 +119,7 @@ public class ReloadTests
     }
 
     [Fact]
-    public void IconReadErrorsDuringGracefulRestoreSurfaceImmediately()
+    public void GracefulRestoreReportsReadErrorsAndKeepsHandlesUntilRetrySucceeds()
     {
         string folder = Path.Combine(Path.GetTempPath(), "RdpIconRestore-" + Guid.NewGuid());
         Directory.CreateDirectory(folder);
@@ -136,6 +136,11 @@ public class ReloadTests
             Assert.False(engine.Run(true, true, false));
             Assert.Contains("PID 1", engine.Error);
             Assert.NotEmpty(errors);
+            Assert.Equal(1, engine.ManagedCount);
+            windows.Fail = false;
+            Assert.True(engine.Run(true, true, false));
+            Assert.Equal(0, engine.ManagedCount);
+            Assert.Null(engine.Error);
         }
         finally
         {

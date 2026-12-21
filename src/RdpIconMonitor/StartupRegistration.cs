@@ -29,7 +29,7 @@ internal static class StartupRegistration
         }
         string exe = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate the application executable.");
         if (!Path.GetFileName(exe).Equals("RdpIconMonitor.exe", StringComparison.OrdinalIgnoreCase) ||
-            !File.Exists(Path.Combine(AppContext.BaseDirectory, "published.marker")))
+            !File.Exists(Path.Combine(Path.GetDirectoryName(exe)!, "published.marker")))
             throw new InvalidOperationException("Enable login startup from the published RdpIconMonitor.exe, not dotnet run/debug.");
         string command = $"\"{exe}\" --config \"{config}\"";
         if (command.Length > 260)

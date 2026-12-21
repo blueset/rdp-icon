@@ -63,6 +63,7 @@ public class SessionDockStateTests
         var session = Assert.Single(state.Sessions);
         Assert.Equal(minimized.Identity, session.Identity);
         Assert.False(session.Current);
+        Assert.True(session.Minimized);
     }
 
     [Fact]
@@ -113,7 +114,8 @@ public class SessionDockStateTests
             {
                 Assert.Equal("Teams", teamsItem.Label);
                 Assert.True(teamsItem.Current);
-                Assert.True(teamsItem.Alerting);
+                Assert.False(teamsItem.Alerting);
+                Assert.False(teamsItem.Minimized);
                 Assert.Equal(teams.Window.Identity, teamsItem.Identity);
             },
             outlookItem =>
@@ -121,8 +123,114 @@ public class SessionDockStateTests
                 Assert.Equal("Mail", outlookItem.Label);
                 Assert.False(outlookItem.Current);
                 Assert.False(outlookItem.Alerting);
+                Assert.True(outlookItem.Minimized);
             });
     }
+
+    [Fact]
+    public void NoFallbackToTopmostWhenAnotherAppIsForeground()
+    {
+        var area = new Rectangle(0, 0, 1000, 800);
+        var config = Configuration() with { HostApps = [new("Teams", "ms-teams", TaskbarAlerts: true)] };
+        var state = SessionDockState.Create("screen", area, area, config,
+            [Snapshot(1, "One", area, zOrder: 1), Snapshot(2, "Other", area, foreground: true)],
+            [HostSnapshot("Teams", 3, area, minimized: true)], _ => true);
+
+        Assert.All(state.Sessions, item => Assert.False(item.Current));
+        Assert.True(state.Sessions[1].Alerting);
+        Assert.True(state.Sessions[1].Minimized);
+    }
+
+    [Fact]
+    public void FlashPersistsUntilActivationButDoesNotFollowRecycledHandles()
+    {
+        var host = HostSnapshot("Teams", 3, new(0, 0, 400, 400));
+        var attention = new DockAttention();
+        attention.Notify(3, true);
+        attention.Reconcile([host]);
+        attention.Reconcile([host]);
+        Assert.True(attention.IsAlerting(host));
+        attention.Notify(3, false);
+        Assert.False(attention.IsAlerting(host));
+
+        attention.Notify(3, true);
+        attention.Reconcile([host]);
+        var replacement = host with { Window = host.Window with { Identity = new(3, 99, 100) } };
+        attention.Reconcile([replacement]);
+        Assert.False(attention.IsAlerting(replacement));
+        Assert.False(attention.IsAlerting(host));
+    }
+
+    [Fact]
+    public void ForegroundSnapshotOrDisablingAlertsClearsPendingAttention()
+    {
+        var host = HostSnapshot("Teams", 3, new(0, 0, 400, 400));
+        var attention = new DockAttention();
+        attention.Notify(3, true);
+        attention.Reconcile([host]);
+        attention.Reconcile([host with { Window = host.Window with { Foreground = true } }]);
+        attention.Reconcile([host]);
+        Assert.False(attention.IsAlerting(host));
+        attention.Notify(3, true);
+        attention.Reconcile([host with { Configuration = host.Configuration with { TaskbarAlerts = false } }]);
+        attention.Reconcile([host]);
+        Assert.False(attention.IsAlerting(host));
+    }
+
+    [Fact]
+    public void InitialAttentionIsReadOncePerEligibleWindowAndPersistsUntilActivation()
+    {
+        var host = HostSnapshot("Teams", 3, new(0, 0, 400, 400), minimized: true);
+        var attention = new DockAttention();
+        var window = Assert.Single(attention.Reconcile([host]));
+        Assert.Equal(host.Window.Identity, window);
+        Assert.Empty(attention.Reconcile([host]));
+        Assert.True(attention.CompleteCheck(window, true));
+        Assert.Empty(attention.Reconcile([host]));
+        Assert.True(attention.IsAlerting(host));
+        attention.Notify(window.Handle, false);
+        Assert.Empty(attention.Reconcile([host]));
+        Assert.False(attention.IsAlerting(host));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LiveActivationOrFlashTakesPrecedenceOverLateInitialResult(bool flash)
+    {
+        var host = HostSnapshot("Teams", 3, new(0, 0, 400, 400));
+        var attention = new DockAttention();
+        var window = Assert.Single(attention.Reconcile([host]));
+        attention.Notify(window.Handle, flash);
+        attention.Reconcile([host]);
+        Assert.False(attention.CompleteCheck(window, !flash));
+        Assert.Equal(flash, attention.IsAlerting(host));
+    }
+
+    [Fact]
+    public void InitialLookupSkipsForegroundAndOptedOutAppsAndRejectsRecycledWindows()
+    {
+        var host = HostSnapshot("Teams", 3, new(0, 0, 400, 400));
+        var attention = new DockAttention();
+        Assert.Empty(attention.Reconcile([host with { Configuration = host.Configuration with { TaskbarAlerts = false } }]));
+        Assert.Empty(attention.Reconcile([host with { Window = host.Window with { Foreground = true } }]));
+        Assert.Empty(attention.Reconcile([host]));
+        attention.Reconcile([]);
+        var old = Assert.Single(attention.Reconcile([host]));
+        var replacement = host with { Window = host.Window with { Identity = new(3, 31, 500) } };
+        Assert.Equal(replacement.Window.Identity, Assert.Single(attention.Reconcile([replacement])));
+        Assert.False(attention.CompleteCheck(old, true));
+        Assert.False(attention.IsAlerting(replacement));
+    }
+
+    [Theory]
+    [InlineData("Attention requested, 1 notification", true)]
+    [InlineData("Running, Requesting attention", true)]
+    [InlineData("1 notification", false)]
+    [InlineData("No attention requested", false)]
+    [InlineData(null, false)]
+    public void OnlyExplicitTaskbarAttentionCounts(string? text, bool expected) =>
+        Assert.Equal(expected, TaskbarAttention.RequestsAttention(text));
 
     [Fact]
     public void HostAppRowsRequireTheirConfiguredMainWindowSnapshot()

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
 using RdpIconMonitor.Configuration;
@@ -58,8 +59,9 @@ internal sealed class HostWindowSystem(Action<string> report) : IHostWindowSyste
         }
 
         var snapshots = new List<HostWindowSnapshot>();
-        var screenBounds = Screen.AllScreens.Select(screen => screen.Bounds).ToArray();
-        Rectangle primaryBounds = Screen.PrimaryScreen?.Bounds ?? Rectangle.Empty;
+        var screens = MonitorDisplay.Enumerate();
+        var screenBounds = screens.Select(screen => screen.Bounds).ToArray();
+        Rectangle primaryBounds = screens.FirstOrDefault(screen => screen.Primary)?.Bounds ?? Rectangle.Empty;
         nint foreground = NativeMethods.GetForegroundWindow();
         int zOrder = 0;
         NativeMethods.EnumCallback callback = (window, _) =>

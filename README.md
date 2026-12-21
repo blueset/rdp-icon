@@ -1,23 +1,35 @@
 # RDP icon monitor
 
-A Windows .NET 10 tray app that replaces the icons of `msrdc.exe` connection windows by exact, case-insensitive window title. It watches window creation/title events, reconciles periodically, and recovers icons reset by the client. It does not reconnect sessions or change taskbar grouping.
+A Windows 11 x64 tray app that replaces the icons of `msrdc.exe` connection windows by exact, case-insensitive window title. It watches window creation/title events, reconciles periodically, and recovers icons reset by the client. It does not reconnect sessions or change taskbar grouping.
+
+## Feature showcase
+
+**Icon replacement**
+
+<img src="docs/images/taskbar.png" width="816" alt="Windows 11 taskbar with a blue RDP cloud, teal D1, green D2, orange QA, purple B and red P icons">
+
+**Session dock**
+
+<img src="docs/images/session-dock.png" width="255" alt="Session dock with an accent bar beside Dev 1, inactive QA and Terminal rows, no minimize button for Production, and a pink highlight on Team chat">
 
 ## Build and run
 
-Requirements: Windows, a .NET 10 SDK to build, a .NET 10 Desktop Runtime to run the framework-dependent build, and the installed Segoe UI Variable font when text is requested.
+Build on Windows 11 x64 with the .NET 10 SDK and Windows SDK 10.0.26100. The unpackaged app uses WinUI 3 (Windows App SDK 2.7.2) for its host and optional session dock, and the native Windows shell for the tray icon and menu. Text rendering requires the installed Segoe UI Variable font.
 
 ```powershell
 dotnet restore .\RdpIconMonitor.slnx
 dotnet test .\tests\RdpIconMonitor.Tests\RdpIconMonitor.Tests.csproj
-dotnet publish .\src\RdpIconMonitor\RdpIconMonitor.csproj -c Release -r win-x64 --self-contained false -o .\publish
+dotnet publish .\src\RdpIconMonitor\RdpIconMonitor.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -o .\publish
 .\publish\RdpIconMonitor.exe
 ```
+
+To check the dock interactively, exit the monitor first, then run `.\tests\Test-SessionDock.ps1 -Executable .\publish\RdpIconMonitor.exe` on a Windows desktop. It uses a temporary configuration and local test window to check the font after a row is added, minimized-row layout, closing and reopening the last dock, and graceful shutdown. It does not require an RDP connection. For an RDP check, keep a windowed connection focused while dragging and collapsing the dock on each display; typing should still go to the connection. Check activate/minimize separately.
 
 ### GitHub Actions build
 
 `.github\workflows\build.yml` builds on pushes, pull requests, and manual dispatch. Download the **RdpIconMonitor-win-x64** artifact from the workflow run.
 
-The artifact contains a self-contained single `RdpIconMonitor.exe`, your current `config.example.json`, and `published.marker`. Extract all files together into a stable folder before running the executable. A separate .NET installation is not required for this build; the native rendering libraries are bundled and extract at runtime. The installed Segoe UI Variable font is still required for text rendering.
+The artifact contains a self-contained single `RdpIconMonitor.exe`, `config.example.json`, and `published.marker`. Extract all files together into a stable folder before running the executable. No separate .NET or Windows App Runtime installation is required. The EXE extracts its bundled dependencies, including WinUI and the rendering libraries, to the per-user temporary directory on first launch. Leave the marker next to the EXE for login startup.
 
 The default configuration is `%LOCALAPPDATA%\RdpIconMonitor\instances.json`. First launch creates an empty configuration, leaving all connection windows untouched. Use **Open configuration** in the tray menu, or choose a file explicitly:
 
@@ -105,8 +117,8 @@ The stop command signals graceful shutdown; it does not forcibly kill the proces
 | `hostApps[].process` | Required process name without `.exe`; all processes in the current desktop session are considered. |
 | `hostApps[].enabled` | Optional. Includes the host app in dock enumeration and display when true; defaults to true. Disabled apps are omitted entirely. |
 | `hostApps[].label` | Optional dock label; defaults to `name`. |
-| `hostApps[].hue` | Optional finite OKLCH hue, normalized modulo 360. |
-| `hostApps[].taskbarAlerts` | Optional. Blinks the dock row in response to taskbar flash notifications; defaults to false. |
+| `hostApps[].hue` | Optional OKLCH hue for the dock label, normalized modulo 360. |
+| `hostApps[].taskbarAlerts` | Optional. Highlights the row after a taskbar flash until its window is activated; defaults to false. |
 | `dock.enabled` | Optional. Enables the host-side session dock. Missing/false has no startup or UI effect. |
 | `dock.showOnAllMonitors` | Optional. Shows one dock near each monitor's clock/taskbar area instead of only the primary monitor. |
 
@@ -128,9 +140,15 @@ Tiny icons and long labels can fit geometrically but become unreadable; short la
 
 ## Session dock prototype
 
-The optional always-on-top dock reuses the monitor's existing `msrdc.exe` enumeration and can include local applications from `hostApps`. Apps with `enabled: false` are excluded from host-window enumeration, display, and taskbar alerts. For each matching local process, only `Process.MainWindowHandle` is eligible; secondary, pop-up, and notification windows are ignored. Each screen shows only configured sessions with a visible matching window that meaningfully intersects that screen; closed, hidden, off-screen, and unconfigured windows are omitted. A visible minimized window remains associated with its historical screen bounds. The foreground/topmost visible session is highlighted across both RDP and host rows, and actions target the exact window on that screen. Select a session to restore and activate it, or use its `_` button to minimize it. The dock uses `label` when supplied and otherwise displays the configured `name`. The compact dock anchors to the bottom-right of each monitor's working area until manually moved. Drag the `SESSION DOCK` header to reposition it; the dock stays fully inside the monitor while dragging, and manual positions are clamped during refreshes. Use the header's `-` button to collapse it to the header or `+` to expand its session rows.
+The optional always-on-top dock reuses the monitor's existing `msrdc.exe` enumeration and can include local applications from `hostApps`. Apps with `enabled: false` are excluded from host-window enumeration, display, and taskbar alerts. For each matching local process, only `Process.MainWindowHandle` is eligible; secondary, pop-up, and notification windows are ignored. Each screen shows only configured sessions with a visible matching window that meaningfully intersects that screen; closed, hidden, off-screen, and unconfigured windows are omitted. A visible minimized window remains associated with its historical screen bounds.
 
-For `taskbarAlerts`, the app installs a best-effort Windows shell hook and blinks the corresponding main-window row briefly when Windows reports a taskbar flash. If shell-hook registration is unavailable, normal dock enumeration and activation continue and the diagnostic log records the limitation. Host-app enumeration is isolated from icon reconciliation: a host process disappearing or being inaccessible cannot disable RDP icon monitoring.
+Each task starts with a vertical indicator, followed by the window icon and `label` (or `name`) in the configured hue. Only the foreground window gets a long system-accent indicator. Other running windows have short gray indicators. Select a task to restore and activate that window, or use the minus button to minimize it. A minimized task fills the row without a minus button.
+
+With `taskbarAlerts` enabled, a Windows shell flash for the app's main window triggers a short pulse, then a persistent attention tint and indicator until activation. If Windows animation effects are off, the indicator appears without pulsing. This is not an unread-message counter. The dock shows status artwork included in the window icon, but Windows does not expose separate taskbar badges through the window icon API. Shell notifications are best-effort; registration failures are logged without interrupting monitoring.
+
+When an opted-in window first appears, the dock also checks for attention already shown on the Windows 11 taskbar. It checks again after six seconds if needed because Explorer can delay reporting the status until flashing ends. This startup recovery requires a unique taskbar button matching the application's Windows app ID or executable path and English accessibility text such as "Attention requested". If Explorer doesn't expose a match, the dock still responds to new flashes. It does not read messages or infer attention from an unread count.
+
+The dock anchors to the bottom-right of each monitor's working area until manually moved. Drag the **Session dock** header to reposition it within that area. Use its chevron to collapse or expand the list.
 
 To opt in, add `"dock": { "enabled": true, "showOnAllMonitors": true }` at the root. The dock is deliberately local-only and disabled by default; existing configurations remain valid and incur no overlay startup when the setting is absent or false.
 
@@ -141,7 +159,7 @@ This is a host-side compatibility prototype. Exclusive/full-screen RDP can hide 
 Render without monitoring or modifying windows:
 
 ```powershell
-dotnet .\publish\RdpIconMonitor.dll --render-only .\config.example.json .\artifacts\preview
+.\publish\RdpIconMonitor.exe --render-only .\config.example.json .\artifacts\preview
 ```
 
 The output contains `instance-N.ico` with all eight sizes, individual PNGs and transformed SVGs, `manifest.json` mapping filenames to rules, and a native-size `contact-sheet.png`. Generated outputs at the chosen path are overwritten on repeated export.

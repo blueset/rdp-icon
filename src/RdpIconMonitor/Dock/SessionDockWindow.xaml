@@ -1,0 +1,38 @@
+<Window
+    x:Class="RdpIconMonitor.Dock.SessionDockWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="RDP session dock">
+    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="26" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="36" />
+            </Grid.ColumnDefinitions>
+            <Border x:Name="Header" Background="Transparent" Padding="12,0,4,0"
+                    AutomationProperties.AutomationId="DockHeader"
+                    ToolTipService.ToolTip="Drag to move the session dock"
+                    PointerPressed="StartDrag" PointerMoved="MoveDrag"
+                    PointerReleased="StopDrag" PointerCaptureLost="EndDrag">
+                <TextBlock Text="Session dock" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </Border>
+            <Button x:Name="Toggle" Grid.Column="1" Click="ToggleCollapsed"
+                    AutomationProperties.AutomationId="ToggleDock"
+                    AllowFocusOnInteraction="False" Style="{StaticResource SubtleButtonStyle}"
+                    MinHeight="0" MinWidth="0" Padding="0" HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch">
+                <FontIcon x:Name="ToggleIcon" FontSize="12" />
+            </Button>
+        </Grid>
+        <ScrollViewer x:Name="Viewport" Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="Rows" Margin="4" Spacing="2" />
+        </ScrollViewer>
+    </Grid>
+</Window>

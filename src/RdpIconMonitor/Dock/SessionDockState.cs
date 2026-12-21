@@ -1,3 +1,4 @@
+using System.Drawing;
 using RdpIconMonitor.Configuration;
 using RdpIconMonitor.Windows;
 
@@ -10,6 +11,7 @@ internal sealed record SessionDockItemState(
     bool Available,
     bool Current,
     WindowIdentity Identity,
+    bool Minimized,
     bool Alerting = false);
 
 internal sealed record SessionDockScreenState(
@@ -39,20 +41,6 @@ internal static class SessionDockState
                 snapshot.Window.Bounds is not null &&
                 HasMeaningfulIntersection(bounds, snapshot.Window.Bounds.Value))
             .ToArray();
-        var current = rdpWindows
-            .Where(snapshot => !snapshot.Minimized &&
-                config.Instances.Any(rule =>
-                    rule.Name.Equals(snapshot.Title, StringComparison.OrdinalIgnoreCase)))
-            .Concat(hostWindows
-                .Where(snapshot => snapshot.Configuration.Enabled &&
-                    !snapshot.Window.Minimized &&
-                    (config.HostApps ?? []).Any(app =>
-                        app.Enabled &&
-                        app.Name.Equals(snapshot.Configuration.Name, StringComparison.OrdinalIgnoreCase)))
-                .Select(snapshot => snapshot.Window))
-            .OrderByDescending(snapshot => snapshot.Foreground)
-            .ThenBy(snapshot => snapshot.ZOrder)
-            .FirstOrDefault();
         var rdpSessions = config.Instances
             .Select(rule => new
             {
@@ -71,8 +59,9 @@ internal static class SessionDockState
                 match.Rule.Label ?? match.Rule.Name,
                 match.Rule.Hue,
                 true,
-                current?.Identity == match.Window!.Identity,
-                match.Window.Identity))
+                match.Window!.Foreground && !match.Window.Minimized,
+                match.Window.Identity,
+                match.Window.Minimized))
             .ToArray();
         var appSessions = (config.HostApps ?? [])
             .Where(app => app.Enabled)
@@ -94,11 +83,13 @@ internal static class SessionDockState
                 match.App.Label ?? match.App.Name,
                 match.App.Hue,
                 true,
-                current?.Identity == match.Host!.Window.Identity,
+                match.Host!.Window.Foreground && !match.Host.Window.Minimized,
                 match.Host.Window.Identity,
-                isAlerting?.Invoke(match.Host) == true))
+                match.Host.Window.Minimized,
+                match.App.TaskbarAlerts && !match.Host.Window.Foreground && isAlerting?.Invoke(match.Host) == true))
             .ToArray();
-        return new(deviceName, bounds, workingArea, [.. rdpSessions, .. appSessions]);
+        SessionDockItemState[] sessions = [.. rdpSessions, .. appSessions];
+        return new(deviceName, bounds, workingArea, sessions);
     }
 
     private static bool HasMeaningfulIntersection(Rectangle screen, Rectangle window)
