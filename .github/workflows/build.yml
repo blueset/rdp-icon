@@ -30,29 +30,28 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Restore packages for single-file publishing
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $false
-          $restoreArgs = @(
-            '.\src\RdpIconMonitor\RdpIconMonitor.csproj',
-            '--runtime', 'win-x64',
-            '-p:SelfContained=true',
-            '-p:PublishSingleFile=true'
-          )
-          dotnet restore @restoreArgs
-
       - name: Publish Windows x64 executable
         run: >-
           dotnet publish .\src\RdpIconMonitor\RdpIconMonitor.csproj
           --configuration Release
           --runtime win-x64
           --self-contained true
-          --no-restore
           -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true
           -p:PublishTrimmed=false
           -p:DebugType=None
           --output .\artifacts\RdpIconMonitor-win-x64
+
+      - name: Check standalone export
+        run: |
+          $publish = '.\artifacts\RdpIconMonitor-win-x64'
+          $preview = '.\artifacts\preview'
+          # Hosted Windows Server runners may not have Segoe UI Variable.
+          '{"instances":[{"name":"smoke","hue":220}]}' | Set-Content .\artifacts\smoke.json
+          $process = Start-Process "$publish\RdpIconMonitor.exe" -Wait -PassThru `
+            -ArgumentList "--render-only .\artifacts\smoke.json $preview"
+          if ($process.ExitCode -ne 0 -or !(Test-Path "$preview\instance-1.ico")) {
+            throw "Standalone export failed with exit code $($process.ExitCode)."
+          }
 
       - name: Upload executable and companion files
         uses: actions/upload-artifact@v7

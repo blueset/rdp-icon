@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -164,7 +165,8 @@ internal sealed class WindowEvents : IDisposable
         };
         try
         {
-            foreach (uint kind in new uint[] { 0x8000, 0x8001, 0x8002, 0x800C })
+            // Also refresh on foreground changes and minimize/restore, not just creation and title changes.
+            foreach (uint kind in new uint[] { 0x0003, 0x0016, 0x0017, 0x8000, 0x8001, 0x8002, 0x800C })
             {
                 var hook = NativeMethods.SetWinEventHook(kind, kind, 0, callback, 0, 0, 0);
                 if (hook == 0) throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot register window event hook.");

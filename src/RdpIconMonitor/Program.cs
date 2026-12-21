@@ -1,3 +1,7 @@
+using System.Runtime.InteropServices;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+
 namespace RdpIconMonitor;
 
 static class Program
@@ -39,18 +43,42 @@ static class Program
             if (!first) throw new InvalidOperationException("RDP icon monitor is already running in this desktop session.");
             using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, identity + ".Stop");
             stop.Reset();
-            ApplicationConfiguration.Initialize();
-            using var application = new TrayApplicationContext(config, userDirectory, stop);
-            Application.Run(application);
-            return 0;
+            WinRT.ComWrappersSupport.InitializeComWrappers();
+            int result = 0;
+            Application.Start(_ =>
+            {
+                var queue = DispatcherQueue.GetForCurrentThread();
+                SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
+                try
+                {
+                    new App(config, userDirectory, stop);
+                }
+                catch (Exception error) when (IsStartupError(error))
+                {
+                    result = 1;
+                    ReportError(error, true);
+                    queue.EnqueueEventLoopExit();
+                }
+            });
+            return result;
         }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException
-            or System.Text.Json.JsonException or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (IsStartupError(error))
         {
-            Console.Error.WriteLine(error.Message);
-            if (args.Length == 0 || args[0] == "--config")
-                MessageBox.Show(error.Message, "RDP icon monitor", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            ReportError(error, args.Length == 0 || args[0] == "--config");
             return 1;
         }
     }
+
+    private static bool IsStartupError(Exception error) =>
+        error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException
+            or InvalidOperationException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception or COMException;
+
+    private static void ReportError(Exception error, bool interactive)
+    {
+        Console.Error.WriteLine(error.Message);
+        if (interactive) MessageBoxW(0, error.Message, "RDP icon monitor", 0x10);
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int MessageBoxW(nint owner, string message, string caption, uint type);
 }

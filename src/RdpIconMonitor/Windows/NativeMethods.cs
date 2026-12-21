@@ -35,6 +35,16 @@ internal static class NativeMethods
 
     internal delegate bool EnumCallback(nint window, nint data);
     internal delegate void EventCallback(nint hook, uint kind, nint window, int objectId, int childId, uint thread, uint time);
+    internal delegate nint SubclassProc(nint window, uint message, nint wParam, nint lParam, nuint id, nuint data);
+
+    [DllImport("comctl32.dll")]
+    internal static extern bool SetWindowSubclass(nint window, SubclassProc callback, nuint id, nuint data);
+    [DllImport("comctl32.dll")]
+    internal static extern bool RemoveWindowSubclass(nint window, SubclassProc callback, nuint id);
+    [DllImport("comctl32.dll")]
+    internal static extern nint DefSubclassProc(nint window, uint message, nint wParam, nint lParam);
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool GetCursorPos(out Point point);
 
     [DllImport("user32.dll", SetLastError = true)]
     internal static extern bool EnumWindows(EnumCallback callback, nint data);
